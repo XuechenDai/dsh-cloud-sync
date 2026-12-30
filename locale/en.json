@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Cloud session sharing",
+    "description": "Share selected DSH sessions through a Nutstore WebDAV folder and pull them as new local sessions when DSH opens on another computer.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "云端会话共享",
+    "description": "通过坚果云 WebDAV 勾选分享 DSH 会话，并在另一台电脑打开 DSH 时自动拉取为新会话。",
+    "detail": "docs/DETAIL.md"
+  }
+}
