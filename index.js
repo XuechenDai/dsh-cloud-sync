@@ -856,6 +856,7 @@ export function apply(ctx) {
         if (!candidate.url) throw new UserError('请填写 WebDAV 地址')
         if (!candidate.username) throw new UserError('请填写坚果云账号（邮箱）')
         if (!candidate.password) throw new UserError('请填写坚果云应用密码')
+        if (typeof candidate.folder !== 'string' || candidate.folder.trim() === '') throw new UserError('请填写云端文件夹（不要直接使用 WebDAV 根目录）')
         let client
         try { client = new WebDavClient({ baseUrl: candidate.url, username: candidate.username, password: candidate.password, folder: candidate.folder }) }
         catch (error) { throw new UserError(errorText(error)) }
@@ -884,6 +885,7 @@ export function apply(ctx) {
         const next = { ...previous, ...patch }
         if (next.deviceName === '') next.deviceName = os.hostname()
         if (!next.url) throw new UserError('请填写 WebDAV 地址')
+        if (typeof next.folder !== 'string' || next.folder.trim() === '') throw new UserError('请填写云端文件夹（不要直接使用 WebDAV 根目录）')
         try { new WebDavClient({ baseUrl: next.url, username: next.username, password: next.password || 'x', folder: next.folder }) }
         catch (error) { throw new UserError(errorText(error)) }
         if (!next.username) throw new UserError('请填写坚果云账号（邮箱）')

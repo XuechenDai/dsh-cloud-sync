@@ -92,22 +92,50 @@ export class WebDavClient {
   }
 
   static statusMessage(status) {
-    if (status === 401 || status === 403) return '坚果云认证失败，请检查账号和应用密码（以及 WebDAV 地址）'
+    if (status === 401) return '坚果云认证失败，请检查账号和应用密码（以及 WebDAV 地址）'
+    if (status === 403) return '坚果云拒绝了请求（HTTP 403）：请检查账号、应用密码，或云端文件夹是否可写'
     if (status === 404) return '云端路径不存在'
     if (status === 409) return '云端目录不存在'
     if (status === 507) return '云端空间不足'
     return `云端请求失败（HTTP ${status}）`
   }
 
+  async probeCollection(url) {
+    const res = await this.request(url, {
+      method: 'PROPFIND',
+      headers: {
+        Depth: '0',
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+      body: PROPFIND_BODY,
+    })
+    await discard(res)
+    return res.status
+  }
+
   async ensureFolder() {
     let prefix = this.baseUrl
     for (const segment of this.segments) {
       prefix += encodeURIComponent(segment) + '/'
-      const res = await this.request(prefix, { method: 'MKCOL' })
-      await discard(res)
-      if (![200, 201, 204, 301, 302, 405].includes(res.status)) {
-        throw new WebDavError(WebDavClient.statusMessage(res.status), res.status)
+      // Probe before MKCOL: Jianguoyun answers 403 (not the RFC's 405) when
+      // MKCOL names an existing collection, and 409 when an intermediate
+      // collection is missing, so an unconditional MKCOL is unreliable.
+      const existing = await this.probeCollection(prefix)
+      if ([200, 207].includes(existing)) continue
+      if (![404, 409].includes(existing)) {
+        throw new WebDavError(WebDavClient.statusMessage(existing), existing)
       }
+      const res = await this.request(prefix, { method: 'MKCOL' })
+      const status = res.status
+      await discard(res)
+      if ([200, 201, 204, 301, 302].includes(status)) continue
+      if (status === 403 || status === 405) {
+        // Some servers still report 403/405 for an existing collection: confirm
+        // with a depth-0 probe instead of mistaking it for an auth failure.
+        const check = await this.probeCollection(prefix)
+        if ([200, 207].includes(check)) continue
+      }
+      throw new WebDavError(WebDavClient.statusMessage(status), status)
     }
   }
 

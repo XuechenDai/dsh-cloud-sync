@@ -116,6 +116,8 @@ test('host API: test connection before saving, keep working config on failed tes
     assert.equal(tested.status, 200)
     assert.equal(tested.body.ok, true)
     assert.equal(harness.getRecord(), undefined, 'testing must not write credentials')
+    const testedAgain = await callRoute(handler, 'POST', '/api/local/dsh-cloud-sync/test', base)
+    assert.equal(testedAgain.status, 200, 'existing cloud folder must pass even when MKCOL answers 403')
 
     const saved = await callRoute(handler, 'POST', '/api/local/dsh-cloud-sync/config', base)
     assert.equal(saved.status, 200)
@@ -124,6 +126,11 @@ test('host API: test connection before saving, keep working config on failed tes
     assert.equal(saved.body.state.config.folder, '测试共享')
     assert.equal(harness.getRecord().kind, 'grant')
     assert.equal(harness.getRecord().payload.password, 'pass')
+
+    const refreshed = await callRoute(handler, 'POST', '/api/local/dsh-cloud-sync/refresh', {})
+    assert.equal(refreshed.status, 200)
+    assert.equal(refreshed.body.state.remote.length, 0)
+    assert.ok(refreshed.body.state.lastScanAt > 0)
 
     const state = await callRoute(handler, 'GET', '/api/local/dsh-cloud-sync/state')
     assert.equal(state.status, 200)

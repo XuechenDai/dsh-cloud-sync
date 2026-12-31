@@ -21,7 +21,8 @@ function createMockWebDav({ username = 'test', password = 'pass' } = {}) {
     req.on('end', () => {
       const body = Buffer.concat(chunks)
       if (req.method === 'MKCOL') {
-        if (dirs.has(pathname)) { res.writeHead(405); res.end(); return }
+        // Jianguoyun answers 403 for an existing collection (not the RFC's 405).
+        if (dirs.has(pathname)) { res.writeHead(403); res.end(); return }
         const parent = pathname.replace(/[^/]+\/$/, '')
         if (!dirs.has(parent)) { res.writeHead(409); res.end(); return }
         dirs.add(pathname)
@@ -71,6 +72,7 @@ test('webdav client creates folders, overwrites, lists, downloads and deletes', 
     const client = new WebDavClient({ baseUrl: server.url, username: 'test', password: 'pass', folder: 'DSH 云端/共享' })
     assert.deepEqual(await client.listPackageFiles(), [])
     await client.ensureFolder()
+    await client.ensureFolder() // existing folder: server answers 403 to MKCOL, must still succeed
     const fileName = 'dshshare-0123456789abcdef0123.dshshare'
     assert.equal(await client.getPackage(fileName), null)
     const first = Buffer.from('first version')

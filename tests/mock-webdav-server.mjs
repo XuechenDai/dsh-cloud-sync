@@ -37,7 +37,8 @@ const server = http.createServer((req, res) => {
     try {
       const isDir = fs.existsSync(abs) && fs.statSync(abs).isDirectory()
       if (req.method === 'MKCOL') {
-        if (fs.existsSync(abs)) { res.writeHead(405); res.end(); return }
+        // Jianguoyun answers 403 for an existing collection (not the RFC's 405).
+        if (fs.existsSync(abs)) { res.writeHead(403); res.end(); return }
         fs.mkdirSync(abs)
         res.writeHead(201); res.end(); return
       }
