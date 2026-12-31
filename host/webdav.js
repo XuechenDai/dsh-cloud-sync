@@ -1,8 +1,12 @@
 /**
  * Minimal WebDAV client for one folder: MKCOL, PROPFIND Depth 1, PUT, GET, DELETE.
- * Uses only Node's global fetch. Tested against a local WebDAV-compatible mock and
- * designed for Jianguoyun (https://dav.jianguoyun.com/dav/).
+ * Uses node:http/https with dedicated Agents (not global fetch) so requests are
+ * not silently sent through a dead HTTP(S)_PROXY inherited by the DSH process.
+ * Tested against a local WebDAV-compatible mock and designed for Jianguoyun
+ * (https://dav.jianguoyun.com/dav/).
  */
+import http from 'node:http'
+import https from 'node:https'
 
 export class WebDavError extends Error {
   constructor(message, status) {
@@ -56,6 +60,9 @@ export class WebDavClient {
     this.username = String(username ?? '')
     this.password = String(password ?? '')
     this.segments = normalizeFolder(folder)
+    // Dedicated agents do not inherit NODE_USE_ENV_PROXY's global proxyAgent.
+    this.httpAgent = new http.Agent({ keepAlive: false })
+    this.httpsAgent = new https.Agent({ keepAlive: false })
   }
 
   authHeader() {
@@ -71,24 +78,72 @@ export class WebDavClient {
     return this.folderUrl() + encodeURIComponent(fileName)
   }
 
-  async request(url, init = {}, timeoutMs = 45000) {
-    let response
-    try {
-      response = await fetch(url, {
-        ...init,
-        headers: {
-          Authorization: this.authHeader(),
-          ...(init.headers ?? {}),
-        },
-        signal: init.signal ?? AbortSignal.timeout(timeoutMs),
-      })
-    } catch (error) {
-      const message = error?.name === 'TimeoutError' || error?.name === 'AbortError'
-        ? '连接云端超时，请检查网络或 WebDAV 地址'
-        : `无法连接云端：${error?.message ?? String(error)}`
-      throw new WebDavError(message, 0)
+  async request(urlString, init = {}, timeoutMs = 45000) {
+    const target = new URL(urlString)
+    const transport = target.protocol === 'https:' ? https : http
+    const agent = target.protocol === 'https:' ? this.httpsAgent : this.httpAgent
+    const headers = {
+      Authorization: this.authHeader(),
+      ...(init.headers ?? {}),
     }
-    return response
+    const body = init.body
+    if (body !== undefined && body !== null) {
+      const size = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body))
+      if (!Object.keys(headers).some(name => name.toLowerCase() === 'content-length')) headers['Content-Length'] = String(size)
+    }
+    return await new Promise((resolve, reject) => {
+      let settled = false
+      const fail = error => {
+        if (settled) return
+        settled = true
+        const message = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+          ? '连接云端超时，请检查网络或 WebDAV 地址'
+          : `无法连接云端：${error?.message ?? String(error)}`
+        reject(new WebDavError(message, 0))
+      }
+      let req
+      try {
+        req = transport.request(target, { method: init.method ?? 'GET', headers, agent }, res => {
+          const chunks = []
+          res.on('data', chunk => chunks.push(chunk))
+          res.on('error', fail)
+          res.on('end', () => {
+            if (settled) return
+            settled = true
+            const buffer = Buffer.concat(chunks)
+            resolve({
+              status: res.statusCode ?? 0,
+              ok: (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300,
+              body: buffer,
+              async arrayBuffer() {
+                return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
+              },
+              async text() { return buffer.toString('utf8') },
+            })
+          })
+        })
+      } catch (error) {
+        fail(error)
+        return
+      }
+      req.setTimeout(timeoutMs, () => {
+        const error = new Error('timeout')
+        error.name = 'TimeoutError'
+        req.destroy(error)
+      })
+      req.on('error', fail)
+      if (init.signal) {
+        const abort = () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          req.destroy(error)
+        }
+        if (init.signal.aborted) abort()
+        else init.signal.addEventListener('abort', abort, { once: true })
+      }
+      if (body !== undefined && body !== null) req.write(body)
+      req.end()
+    })
   }
 
   static statusMessage(status) {
